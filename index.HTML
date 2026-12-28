@@ -1,0 +1,252 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>FitTrack</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px system-ui;margin:0;background:#101b16;color:#eef5ef}
+header,main{max-width:650px;margin:auto;padding:20px}
+h1{font-size:36px;margin:0}
+h2{margin-top:0}
+section{background:#203129;padding:18px;border-radius:18px;margin:12px 0}
+input,select,button{font:inherit;padding:12px;border-radius:10px;border:0;margin:5px 0}
+input,select{width:100%;background:#30453a;color:white}
+button{background:#a6e3b5;color:#10251a;font-weight:bold;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:5px;margin-top:15px}
+nav button{flex:1}
+label{display:block;margin-top:8px}
+progress{width:100%;accent-color:#a6e3b5}
+small{color:#b3c7b8}
+.entry{padding:12px 0;border-bottom:1px solid #40584a}
+body.light{background:#eef3ee;color:#17251f}
+body.light section{background:white}
+body.light small{color:#52685a}
+</style>
+</head>
+<body>
+<header>
+<small>YOUR PERSONAL FITNESS DASHBOARD</small>
+<h1>FitTrack</h1>
+<nav>
+<button onclick="show('Today')">Today</button>
+<button onclick="show('Nutrition')">Nutrition</button>
+<button onclick="show('Training')">Training</button>
+<button onclick="show('Progress')">Progress</button>
+<button onclick="show('Settings')">Settings</button>
+</nav>
+</header>
+<main id="main"></main>
+<script>
+const defaults={
+ meals:[],workouts:[],recipes:[],checks:[],
+ settings:{cal:0,protein:0,carbs:0,fat:0,
+ height:0,weight:0,light:false,
+ goal:"Strength, fat loss and mobility"}
+};
+let data;
+try{
+ data=JSON.parse(localStorage.getItem("fittrack"))||defaults;
+}catch(e){data=defaults}
+const $=id=>document.getElementById(id);
+const v=id=>$(id).value;
+const n=id=>Number(v(id))||0;
+const date=()=>new Date().toLocaleDateString("en-CA");
+const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",
+ '"':"&quot;","'":"&#39;"
+}[c]));
+const keys=["cal","protein","carbs","fat"];
+const labels=["Calories","Protein (g)","Carbs (g)","Fat (g)"];
+const round=x=>Math.round(x*10)/10;
+const field=(id,label,type="text",value="")=>
+ `<label>${label}<input id="${id}" type="${type}" value="${esc(value)}" ${type==="number"?'min="0" step="any"':""}></label>`;
+const macros=()=>keys.map((k,i)=>field(k,labels[i],"number")).join("");
+const values=()=>Object.fromEntries(keys.map(k=>[k,n(k)]));
+function save(){
+ try{localStorage.setItem("fittrack",JSON.stringify(data))}
+ catch(e){alert("Storage failed. Export a backup.")}
+}
+function add(list,item,page){
+ data[list].push(item);save();show(page);
+}
+function del(list,i,page){
+ if(confirm("Delete this entry?")){
+ data[list].splice(i,1);save();show(page)
+ }
+}
+function history(list,page,format){
+ return data[list].map((x,i)=>
+ `<div class="entry">${format(x)}
+ <br><button onclick="del('${list}',${i},'${page}')">Delete</button></div>`
+ ).reverse().join("")||"No entries yet.";
+}
+function show(page){
+ document.body.classList.toggle("light",data.settings.light);
+ let h=`<h2>${page}</h2>`;
+ if(page==="Today"){
+ h+=`<small>${esc(data.settings.goal)}</small><section>`;
+ keys.forEach((k,i)=>{
+ let total=data.meals.filter(x=>x.date===date())
+ .reduce((a,x)=>a+x[k],0);
+ let target=data.settings[k];
+ h+=`<p>${labels[i]}: <b>${round(total)}</b> / ${target||"Not set"}</p>`;
+ if(target)h+=`<progress value="${total}" max="${target}"></progress>`;
+ });
+ h+=`</section><section>Today's workouts: ${
+ data.workouts.filter(x=>x.date===date()).length}</section>`;
+ }
+ if(page==="Nutrition"){
+ h+=`<section><h2>Log meal</h2>
+ ${field("date","Date","date",date())}
+ <label>Meal<select id="meal">
+ <option>Breakfast</option><option>Lunch</option>
+ <option>Dinner</option><option>Snack</option>
+ </select></label>
+ <label>Saved recipe<select id="recipe" onchange="portion()">
+ <option value="">Manual entry</option>
+ ${data.recipes.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join("")}
+ </select></label>
+ ${field("grams","Portion in grams","number")}
+ ${field("food","Food name")}
+ ${macros()}
+ <button onclick="meal()">Save meal</button></section>
+ <section><h2>Homemade recipe</h2>
+ ${field("rname","Recipe name")}
+ ${field("yield","Finished batch weight (g)","number")}
+ <small>Enter ingredient nutrition per 100 grams.</small>
+ <div id="ingredients"></div>
+ <button onclick="ingredient()">Add ingredient</button>
+ <button onclick="recipeSave()">Save recipe</button></section>
+ <section><h2>Saved recipes</h2>
+ ${history("recipes","Nutrition",x=>`${esc(x.name)} — ${round(x.cal)} kcal per batch`)}
+ </section>
+ <section><h2>Meal history</h2>
+ ${history("meals","Nutrition",x=>`${esc(x.date)} · ${esc(x.meal)}<br>${esc(x.name)} — ${round(x.cal)} kcal, ${round(x.protein)} g protein`)}
+ </section>`;
+ }
+ if(page==="Training"){
+ h+=`<section>${field("date","Date","date",date())}
+ <label>Category<select id="category">
+ <option>Strength</option><option>Cardio</option>
+ <option>Posture</option><option>Mobility</option>
+ <option>Flexibility</option></select></label>
+ ${field("exercise","Exercise")}
+ ${field("weight","Weight (lb)","number")}
+ ${field("sets","Sets","number")}
+ ${field("reps","Reps","number")}
+ ${field("minutes","Duration (minutes)","number")}
+ ${field("notes","Notes")}
+ <button onclick="workout()">Save workout</button></section>
+ <section><h2>Workout history</h2>
+ ${history("workouts","Training",x=>`${esc(x.date)} · ${esc(x.category)}<br>${esc(x.exercise)} — ${x.weight} lb, ${x.sets} × ${x.reps}, ${x.minutes} min<br>${esc(x.notes)}`)}
+ </section>`;
+ }
+ if(page==="Progress"){
+ h+=`<section>${field("date","Date","date",date())}
+ ${field("bw","Body weight (lb)","number")}
+ ${field("note","Mobility, posture or other milestone")}
+ <button onclick="check()">Save check-in</button></section>
+ <section><h2>Personal records</h2>`;
+ let exercises=[...new Set(data.workouts.filter(x=>x.category==="Strength").map(x=>x.exercise))];
+ exercises.forEach(e=>{
+ let a=data.workouts.filter(x=>x.exercise===e&&x.category==="Strength");
+ h+=`<p>${esc(e)}: <b>${Math.max(...a.map(x=>x.weight))} lb</b></p>`;
+ a.forEach(x=>h+=`<small>${esc(x.date)} — ${x.weight} lb</small><br>`);
+ });
+ h+=`</section><section><h2>Check-in history</h2>
+ ${history("checks","Progress",x=>`${esc(x.date)} — ${x.weight||"—"} lb<br>${esc(x.note)}`)}
+ </section>`;
+ }
+ if(page==="Settings"){
+ h+=`<section>
+ ${field("height","Height (inches)","number",data.settings.height)}
+ ${field("weight","Starting weight (lb)","number",data.settings.weight)}
+ ${field("goal","Fitness goals","text",data.settings.goal)}
+ ${keys.map((k,i)=>field(k,labels[i]+" target","number",data.settings[k])).join("")}
+ <label><input style="width:auto" type="checkbox" id="light" ${data.settings.light?"checked":""}> Light mode</label>
+ <button onclick="settings()">Save settings</button></section>
+ <section><h2>Backup and restore</h2>
+ <button onclick="backup()">Export backup</button>
+ <label>Restore backup<input type="file" accept=".json" onchange="restore(this)"></label>
+ </section>`;
+ }
+ $("main").innerHTML=h;
+ if(page==="Nutrition")ingredient();
+}
+function ingredient(){
+ let d=document.createElement("section");
+ d.innerHTML=`<input class="name" placeholder="Ingredient">
+ <input class="grams" type="number" min="0" placeholder="Weight (g)">
+ ${keys.map((k,i)=>`<input class="${k}" type="number" min="0" step="any" placeholder="${labels[i]} per 100 g">`).join("")}
+ <button onclick="this.parentNode.remove()">Remove</button>`;
+ $("ingredients").append(d);
+}
+function recipeSave(){
+ let name=v("rname").trim(),y=n("yield");
+ let rows=[...$("ingredients").children];
+ if(!name||y<=0||!rows.length)return alert("Enter recipe name, batch weight and ingredients.");
+ let r={name,yield:y,cal:0,protein:0,carbs:0,fat:0};
+ for(let d of rows){
+ let g=Number(d.querySelector(".grams").value);
+ if(g<=0||!d.querySelector(".name").value.trim())return alert("Enter valid ingredients.");
+ for(let k of keys){
+ let a=Number(d.querySelector("."+k).value);
+ if(a<0)return alert("Nutrition cannot be negative.");
+ r[k]+=a*g/100;
+ }
+ }
+ add("recipes",r,"Nutrition");
+}
+function portion(){
+ if(v("recipe")==="")return;
+ let r=data.recipes[Number(v("recipe"))];
+ $("food").value=r.name;
+ keys.forEach(k=>$(k).value=round(r[k]*n("grams")/r.yield));
+}
+document.addEventListener("input",e=>{
+ if(e.target.id==="grams")portion();
+});
+function meal(){
+ if(!v("food").trim()||!v("date")||keys.some(k=>n(k)<0))
+ return alert("Enter valid meal details.");
+ add("meals",{date:v("date"),meal:v("meal"),name:v("food"),...values()},"Nutrition");
+}
+function workout(){
+ if(!v("exercise").trim()||!v("date"))return alert("Enter exercise and date.");
+ add("workouts",{date:v("date"),category:v("category"),
+ exercise:v("exercise").trim(),weight:n("weight"),
+ sets:n("sets"),reps:n("reps"),minutes:n("minutes"),
+ notes:v("notes")},"Training");
+}
+function check(){
+ if(!v("date")||(!n("bw")&&!v("note")))return alert("Enter a check-in.");
+ add("checks",{date:v("date"),weight:n("bw"),note:v("note")},"Progress");
+}
+function settings(){
+ data.settings={height:n("height"),weight:n("weight"),
+ goal:v("goal"),light:$("light").checked,...values()};
+ save();show("Today");
+}
+function backup(){
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+ a.download="FitTrack-backup.json";a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function restore(input){
+ try{
+ let d=JSON.parse(await input.files[0].text());
+ if(!d.settings||!["meals","recipes","workouts","checks"].every(k=>Array.isArray(d[k])))throw Error();
+ if(confirm("Replace current records with backup?")){
+ data=d;save();show("Today");
+ }
+ }catch(e){alert("Invalid backup file.")}
+}
+show("Today");
+</script>
+</body>
+</html>
